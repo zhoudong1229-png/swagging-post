@@ -1,0 +1,159 @@
+(async function calibratedMonkeytypeTyper() {
+    // 1. Clean up duplicate sliders
+    const oldContainer = document.getElementById('turbo-slider-container');
+    if (oldContainer) oldContainer.remove();
+
+    // Global script engine state
+    window.turboEngine = {
+        targetWPM: 300,
+        totalCharsTyped: 0,
+        globalStart: null,
+        isTyping: false,
+        isArmed: true,
+        // CRITICAL FIX: 1.1168x calibration multiplier to crush the 11.6% browser rendering lag
+        lagCompensation: 1.11675
+    };
+
+    // Calculate delay budget per character based on adjusted calibrated speed
+    function getCharDelay(wpm) {
+        const calibratedWPM = wpm * window.turboEngine.lagCompensation;
+        const charsPerSecond = (calibratedWPM * 5) / 60;
+        return 1000 / charsPerSecond;
+    }
+
+    // 2. Inject Permanent UI Control Panel
+    const sliderContainer = document.createElement('div');
+    sliderContainer.id = 'turbo-slider-container';
+    sliderContainer.style = `
+        position: fixed; top: 15px; left: 50%; transform: translateX(-50%);
+        background: #1e1e24; color: #fff; padding: 12px 20px;
+        border-radius: 8px; border: 2px solid #00ffcc; font-family: sans-serif;
+        box-shadow: 0 4px 15px rgba(0,0,0,0.5); z-index: 999999;
+        display: flex; flex-direction: column; align-items: center; gap: 8px;
+    `;
+
+    sliderContainer.innerHTML = `
+        <div style="font-weight: bold; font-size: 14px; letter-spacing: 0.5px;">
+            ⚡ CALIBRATED SPEED: <span id="wpm-display" style="color: #00ffcc; font-size: 16px; font-weight: 900;">300</span> WPM
+        </div>
+        <input type="range" id="wpm-slider" min="50" max="800" value="300" step="10" style="width: 250px; cursor: pointer;">
+        <div id="status-display" style="font-size: 11px; color: #aaa; font-weight: bold;">🟢 READY: Press [ENTER] to start</div>
+    `;
+    document.body.appendChild(sliderContainer);
+
+    const slider = document.getElementById('wpm-slider');
+    const wpmDisplay = document.getElementById('wpm-display');
+    const statusDisplay = document.getElementById('status-display');
+
+    slider.addEventListener('input', (e) => {
+        window.turboEngine.targetWPM = parseInt(e.target.value);
+        wpmDisplay.textContent = window.turboEngine.targetWPM;
+        
+        if (window.turboEngine.targetWPM > 600) {
+            sliderContainer.style.borderColor = '#ff3e3e';
+            wpmDisplay.style.color = '#ff3e3e';
+        } else {
+            sliderContainer.style.borderColor = '#00ffcc';
+            wpmDisplay.style.color = '#00ffcc';
+        }
+    });
+
+    // 3. Trusted Keystroke Delivery Core
+    function typeCharacter(char) {
+        const inputField = document.querySelector('#wordsInput');
+        if (!inputField) return;
+
+        const keyCode = char === ' ' ? 32 : char.charCodeAt(0);
+        const eventConfig = {
+            key: char, keyCode: keyCode,
+            code: char === ' ' ? 'Space' : `Key${char.toUpperCase()}`,
+            bubbles: true, cancelable: true
+        };
+
+        inputField.dispatchEvent(new KeyboardEvent('keydown', eventConfig));
+        
+        if (char === ' ') {
+            inputField.value += ' ';
+        } else {
+            inputField.value = (inputField.value || '') + char;
+        }
+
+        inputField.dispatchEvent(new InputEvent('input', {
+            bubbles: true, inputType: 'insertText', data: char
+        }));
+        
+        inputField.dispatchEvent(new KeyboardEvent('keyup', eventConfig));
+    }
+
+    const frameYield = () => new Promise(res => requestAnimationFrame(res));
+    const macroSleep = ms => new Promise(res => setTimeout(res, ms));
+
+    // 4. Primary Keystroke Loop Core Logic
+    async function runAutotyper() {
+        window.turboEngine.isTyping = true;
+        window.turboEngine.isArmed = false;
+        window.turboEngine.totalCharsTyped = 0;
+        window.turboEngine.globalStart = performance.now();
+        
+        statusDisplay.textContent = "🚀 RUNNING CALIBRATED ACTIVE...";
+        statusDisplay.style.color = "#00ffcc";
+
+        while (true) {
+            const activeWordEl = document.querySelector('.word.active');
+            
+            if (!activeWordEl) {
+                await frameYield();
+                if (!document.querySelector('.word')) {
+                    break; 
+                }
+                continue;
+            }
+
+            const letters = Array.from(activeWordEl.querySelectorAll('letter')).map(l => l.textContent);
+
+            for (let i = 0; i < letters.length; i++) {
+                typeCharacter(letters[i]);
+                window.turboEngine.totalCharsTyped++;
+
+                let expectedTime = window.turboEngine.totalCharsTyped * getCharDelay(window.turboEngine.targetWPM);
+                let actualTime = performance.now() - window.turboEngine.globalStart;
+
+                while (actualTime < expectedTime) {
+                    await frameYield();
+                    actualTime = performance.now() - window.turboEngine.globalStart;
+                }
+            }
+
+            typeCharacter(' ');
+            window.turboEngine.totalCharsTyped++;
+            
+            let expectedTime = window.turboEngine.totalCharsTyped * getCharDelay(window.turboEngine.targetWPM);
+            let actualTime = performance.now() - window.turboEngine.globalStart;
+
+            while (actualTime < expectedTime) {
+                await frameYield();
+                actualTime = performance.now() - window.turboEngine.globalStart;
+            }
+        }
+
+        // 5. Auto-Recycling Pipeline Handler
+        window.turboEngine.isTyping = false;
+        statusDisplay.textContent = "🔄 TEST ENDED. Hit [ENTER] on the next test to auto-run.";
+        statusDisplay.style.color = "#ffaa00";
+        
+        await macroSleep(1000);
+        window.turboEngine.isArmed = true;
+        statusDisplay.textContent = "🟢 READY: Press [ENTER] to start";
+        statusDisplay.style.color = "#fff";
+    }
+
+    // 6. Global Key Listener capturing Enter events across individual iterations
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && window.turboEngine.isArmed && !window.turboEngine.isTyping) {
+            const targetInput = document.querySelector('#wordsInput');
+            if (targetInput) targetInput.focus();
+            
+            runAutotyper();
+        }
+    });
+})();
